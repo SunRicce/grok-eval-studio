@@ -580,6 +580,18 @@ function init() {
     setBanner(`Copied ${state.snippetLang.toUpperCase()} snippet to clipboard.`, "ok");
   });
 
+  document.addEventListener("keydown", (e) => {
+    if (!(e.metaKey || e.ctrlKey) || e.key !== "Enter" || state.controller) return;
+    if (state.activeView !== "compare" && state.activeView !== "eval") return;
+    e.preventDefault();
+    const simulated = e.shiftKey;
+    if (state.activeView === "compare") {
+      runCompare({ simulated });
+    } else {
+      runEvalSuite({ simulated });
+    }
+  });
+
   renderSuiteEditor();
   renderEvalTable([]);
   renderSnippet();

@@ -1,0 +1,66 @@
+# Grok Eval Studio
+
+A client-side **A/B model comparison**, **streaming telemetry**, and **automated assertion evaluation** workbench built for developers shipping with the xAI Grok API (`https://api.x.ai/v1/chat/completions`).
+
+**Live App:** https://sunricce.github.io/grok-eval-studio/
+
+## Why I Built This
+
+When iterating on prompts, structured JSON schemas, and model upgrades (e.g., `grok-4` vs `grok-3-mini`), checking a single chat response manually doesn't catch regressions in JSON formatting, latency SLAs, or output guardrails. Grok Eval Studio runs directly in the browser with zero backend and zero build tooling so you can benchmark models and export Markdown reports for PRs in seconds.
+
+## Features
+
+- **Parallel A/B Streaming Comparison**: Run two Grok models side-by-side against identical system/user prompts with live TTFT, end-to-end latency, token count, and throughput (`tok/s`) metrics.
+- **Deterministic Assertion Engine**: Define JSON evaluation suites with composable rules:
+  - `valid_json` (handles raw JSON or fenced ` ```json ` blocks)
+  - `json_keys` (verifies required object fields)
+  - `contains` / `not_contains`
+  - `regex`
+  - `max_chars`
+  - `max_latency_ms`
+- **Exportable Benchmark Reports**: Download structured **Markdown** (PR-ready summary table + per-assertion checklist) or **JSON** reports.
+- **Live SDK Snippet Sync**: Generates ready-to-run `cURL`, Python (`openai` SDK), and TypeScript `fetch` streaming snippets from your active parameters.
+- **Offline Simulation Mode**: Inspect the streaming UI, assertion runner, and report exporter without entering an API key.
+- **BYOK Privacy**: Your xAI API key stays strictly in memory and is never persisted or sent to third-party servers.
+
+## Architecture
+
+Pure browser ES Modules with zero runtime dependencies:
+
+```text
+grok-eval-studio/
+├── index.html          # Studio workspace shell (A/B Compare, Eval Runner, Export)
+├── styles.css          # Dark engineering UI with tabular telemetry styling
+├── src/
+│   ├── grok-client.js  # SSE stream parser, usage capture, abort & telemetry
+│   ├── evaluator.js    # Assertion engine, suite aggregation & Markdown reporter
+│   ├── presets.js      # Built-in developer prompts & core eval suite
+│   ├── snippets.js     # cURL / Python / TypeScript code generator
+│   └── app.js          # State management, UI bindings & local history
+└── LICENSE
+```
+
+## Quick Start
+
+Open the [Live App](https://sunricce.github.io/grok-eval-studio/), or serve locally with any static HTTP server:
+
+```bash
+npx serve .
+# or
+python -m http.server 8080
+```
+
+## Roadmap
+
+- [ ] Side-by-side eval matrix comparing pass rates across 2+ Grok models on the same suite
+- [ ] Multi-turn tool-calling trace inspector & JSON Schema draft-2020 validation
+- [ ] Cost estimation using live per-model token pricing tables
+
+## Author
+
+- GitHub: [@SunRicce](https://github.com/SunRicce)
+- X: [@NoahLoL999](https://x.com/NoahLoL999)
+
+## License
+
+MIT

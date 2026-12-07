@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Grok Eval Studio — A/B Model Diff & Assertion Runner</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>Grok Eval Studio</h1>
+      <span class="tag">BYOK · Zero-Backend · ES Modules</span>
+    </div>
+
+    <nav class="nav-tabs" aria-label="Workspace Views">
+      <button class="nav-tab active" data-view="compare">A/B Model Compare</button>
+      <button class="nav-tab" data-view="eval">Eval Suite Runner</button>
+      <button class="nav-tab" data-view="export">Code Export &amp; History</button>
+    </nav>
+
+    <div class="top-links">
+      <a href="https://github.com/SunRicce/grok-eval-studio" target="_blank" rel="noreferrer">GitHub</a>
+      <a href="https://x.com/NoahLoL999" target="_blank" rel="noreferrer">@NoahLoL999</a>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside>
+      <section class="card">
+        <h2 class="card-title">API Connection</h2>
+        <label for="apiKey">xAI API Key (memory only)</label>
+        <input id="apiKey" type="password" placeholder="xai-..." autocomplete="off" />
+        <div class="hint">Never persisted to storage; sent directly to your configured endpoint.</div>
+
+        <label for="baseUrl">Base URL</label>
+        <input id="baseUrl" type="text" value="https://api.x.ai/v1" />
+
+        <div class="grid-2" style="margin-top:8px;">
+          <div>
+            <label for="temperature">Temperature</label>
+            <input id="temperature" type="number" min="0" max="2" step="0.1" value="0.2" />
+          </div>
+          <div>
+            <label for="maxTokens">Max Tokens</label>
+            <input id="maxTokens" type="number" min="64" max="32768" step="64" value="1024" />
+          </div>
+        </div>
+
+        <div class="actions">
+          <button id="stopBtn" class="secondary" disabled>Abort Active Run</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">Supported Assertions</h2>
+        <div class="hint" style="margin-top:0; line-height:1.7;">
+          <code>valid_json</code> · Strict JSON parse (fence-aware)<br />
+          <code>json_keys</code> · Required object keys<br />
+          <code>contains</code> / <code>not_contains</code> · Substring checks<br />
+          <code>regex</code> · Pattern matching<br />
+          <code>max_chars</code> · Output length ceiling<br />
+          <code>max_latency_ms</code> · End-to-end SLA
+        </div>
+      </section>
+    </aside>
+
+    <main>
+      <div id="statusBanner" class="status-banner">
+        Ready. Add an xAI API key to run live against api.x.ai, or use Simulated mode to inspect streaming and assertions offline.
+      </div>
+
+      <!-- VIEW 1: A/B COMPARE -->
+      <div id="view-compare" class="view-pane">
+        <section class="card">
+          <h2 class="card-title">Prompt &amp; Models</h2>
+          <div id="comparePresets" class="chips"></div>
+
+          <div class="grid-2">
+            <div>
+              <label for="modelA">Model A</label>
+              <select id="modelA"></select>
+              <input id="customModelA" class="hidden" type="text" placeholder="Custom model ID" style="margin-top:6px;" />
+            </div>
+            <div>
+              <label for="modelB">Model B</label>
+              <select id="modelB"></select>
+              <input id="customModelB" class="hidden" type="text" placeholder="Custom model ID" style="margin-top:6px;" />
+            </div>
+          </div>
+
+          <label for="systemPrompt">System Prompt</label>
+          <textarea id="systemPrompt" rows="2"></textarea>
+
+          <label for="userPrompt">User Prompt</label>
+          <textarea id="userPrompt" rows="4"></textarea>
+
+          <div class="actions">
+            <button id="runCompareBtn" class="primary">Run Live A/B Stream</button>
+            <button id="simCompareBtn" class="secondary">Run Simulated A/B</button>
+          </div>
+        </section>
+
+        <div class="grid-2" style="margin-top:14px;">
+          <section class="card">
+            <div class="slot-header">
+              <span>Model A</span>
+              <strong id="labelA">grok-4</strong>
+            </div>
+            <div class="metrics-row">
+              <div class="metric-box"><div class="k">TTFT</div><div class="v" id="aTtft">—</div></div>
+              <div class="metric-box"><div class="k">Latency</div><div class="v" id="aLatency">—</div></div>
+              <div class="metric-box"><div class="k">Tokens</div><div class="v" id="aTokens">—</div></div>
+              <div class="metric-box"><div class="k">Speed</div><div class="v" id="aTps">—</div></div>
+            </div>
+            <pre id="outA" class="code-out">Model A output will stream here...</pre>
+          </section>
+
+          <section class="card">
+            <div class="slot-header">
+              <span>Model B</span>
+              <strong id="labelB">grok-3-mini</strong>
+            </div>
+            <div class="metrics-row">
+              <div class="metric-box"><div class="k">TTFT</div><div class="v" id="bTtft">—</div></div>
+              <div class="metric-box"><div class="k">Latency</div><div class="v" id="bLatency">—</div></div>
+              <div class="metric-box"><div class="k">Tokens</div><div class="v" id="bTokens">—</div></div>
+              <div class="metric-box"><div class="k">Speed</div><div class="v" id="bTps">—</div></div>
+            </div>
+            <pre id="outB" class="code-out">Model B output will stream here...</pre>
+          </section>
+        </div>
+      </div>
+
+      <!-- VIEW 2: EVAL SUITE RUNNER -->
+      <div id="view-eval" class="view-pane hidden">
+        <section class="card">
+          <h2 class="card-title">Automated Eval Runner</h2>
+          <div class="grid-2">
+            <div>
+              <label for="evalModel">Target Model</label>
+              <select id="evalModel"></select>
+              <input id="customEvalModel" class="hidden" type="text" placeholder="Custom model ID" style="margin-top:6px;" />
+            </div>
+            <div style="display:flex; align-items:flex-end; gap:8px; flex-wrap:wrap;">
+              <button id="runEvalBtn" class="primary">Run Live Eval</button>
+              <button id="simEvalBtn" class="secondary">Run Simulated Eval</button>
+              <button id="exportMdBtn" class="secondary">Export Markdown</button>
+              <button id="exportJsonBtn" class="secondary">Export JSON</button>
+            </div>
+          </div>
+
+          <div class="metrics-row" style="margin-top:14px;">
+            <div class="metric-box"><div class="k">Pass Rate</div><div class="v" id="evalPassRate">—</div></div>
+            <div class="metric-box"><div class="k">Avg TTFT</div><div class="v" id="evalAvgTtft">—</div></div>
+            <div class="metric-box"><div class="k">P95 Latency</div><div class="v" id="evalP95">—</div></div>
+            <div class="metric-box"><div class="k">Avg Throughput</div><div class="v" id="evalAvgTps">—</div></div>
+          </div>
+
+          <div style="overflow-x:auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Case</th>
+                  <th>Status</th>
+                  <th>Assertions</th>
+                  <th>TTFT</th>
+                  <th>Latency</th>
+                  <th>Trace</th>
+                </tr>
+              </thead>
+              <tbody id="evalTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title">Case Output Inspector</h2>
+          <pre id="evalInspector" class="code-out" style="min-height:140px;">Click "Inspect" on any completed case row to view full output and assertion diagnostics.</pre>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title">Suite Definition (JSON)</h2>
+          <textarea id="suiteJsonEditor" rows="10"></textarea>
+          <div class="actions">
+            <button id="applySuiteBtn" class="secondary">Save Suite Changes</button>
+            <button id="resetSuiteBtn" class="secondary">Reset Default Suite</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- VIEW 3: CODE EXPORT & HISTORY -->
+      <div id="view-export" class="view-pane hidden">
+        <section class="card">
+          <h2 class="card-title">Synced API Snippets (Model A)</h2>
+          <div class="subtabs">
+            <button class="snippet-tab active" data-lang="curl">cURL</button>
+            <button class="snippet-tab" data-lang="python">Python SDK</button>
+            <button class="snippet-tab" data-lang="ts">TypeScript Fetch</button>
+          </div>
+          <pre id="snippetOutput" class="code-out"></pre>
+          <div class="actions">
+            <button id="copySnippetBtn" class="secondary">Copy Snippet</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title">Local Telemetry History</h2>
+          <div style="overflow-x:auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Mode</th>
+                  <th>Target</th>
+                  <th>TTFT / Latency</th>
+                  <th>Throughput</th>
+                </tr>
+              </thead>
+              <tbody id="historyTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

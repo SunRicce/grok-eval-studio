@@ -5,13 +5,76 @@
  */
 
 /**
- * Extracts raw JSON from a response, handling optional ```json code fences.
+ * Scans text for the first balanced {...} or [...] block outside string literals
+ * and parses it, skipping non-JSON prose braces if JSON.parse rejects them.
+ */
+function findBalancedJson(text) {
+  let start = -1;
+  const stack = [];
+  let inString = false;
+  let escaped = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"' && start !== -1) {
+      inString = true;
+      continue;
+    }
+
+    if (ch === "{" || ch === "[") {
+      if (start === -1) start = i;
+      stack.push(ch === "{" ? "}" : "]");
+    } else if ((ch === "}" || ch === "]") && stack.length > 0) {
+      if (stack[stack.length - 1] === ch) {
+        stack.pop();
+        if (stack.length === 0 && start !== -1) {
+          try {
+            return { ok: true, value: JSON.parse(text.slice(start, i + 1)) };
+          } catch {
+            start = -1;
+          }
+        }
+      } else {
+        stack.length = 0;
+        start = -1;
+      }
+    }
+  }
+
+  return { ok: false };
+}
+
+/**
+ * Extracts raw JSON from a response, handling optional ```json code fences
+ * or leading/trailing prose around a JSON object or array.
  */
 export function extractJson(text) {
   const trimmed = (text || "").trim();
-  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fenceMatch ? fenceMatch[1].trim() : trimmed;
-  return JSON.parse(candidate);
+  try {
+    return JSON.parse(trimmed);
+  } catch (directErr) {
+    const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fenceMatch) {
+      return JSON.parse(fenceMatch[1].trim());
+    }
+    const balanced = findBalancedJson(trimmed);
+    if (balanced.ok) {
+      return balanced.value;
+    }
+    throw directErr;
+  }
 }
 
 /**

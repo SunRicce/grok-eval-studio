@@ -6,6 +6,8 @@ A client-side **A/B model comparison**, **streaming telemetry**, and **automated
 
 **Live App:** https://sunricce.github.io/grok-eval-studio/
 
+![Grok Eval Studio Preview](docs/preview.png)
+
 ## Why I Built This
 
 When iterating on prompts, structured JSON schemas, and model upgrades (e.g., `grok-4` vs `grok-3-mini`), checking a single chat response manually doesn't catch regressions in JSON formatting, latency SLAs, or output guardrails. Grok Eval Studio runs directly in the browser with zero backend and zero build tooling so you can benchmark models and export Markdown reports for PRs in seconds.

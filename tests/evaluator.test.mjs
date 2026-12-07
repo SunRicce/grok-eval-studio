@@ -17,6 +17,18 @@ test("extractJson parses raw JSON and fenced json blocks", () => {
   assert.throws(() => extractJson("not json"));
 });
 
+test("extractJson extracts prose-wrapped objects and arrays without code fences", () => {
+  const proseObj =
+    'Sure, here is the payload {note}: {"msg":"hi } \\"quoted\\"","nested":{"arr":[1,2]}} Hope that helps!';
+  assert.deepEqual(extractJson(proseObj), {
+    msg: 'hi } "quoted"',
+    nested: { arr: [1, 2] }
+  });
+
+  assert.deepEqual(extractJson("Result: [1, 2, 3] (3 items)"), [1, 2, 3]);
+  assert.throws(() => extractJson("no json here at all"));
+});
+
 test("evaluateRule covers all 7 assertion rule types", () => {
   const jsonOutput = '{"summary":"done","risk_level":"low"}';
 

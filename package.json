@@ -1,0 +1,11 @@
+{
+  "name": "grok-eval-studio",
+  "version": "0.2.0",
+  "description": "Client-side A/B model comparison, streaming telemetry & assertion evaluation workbench for the xAI Grok API",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "author": "SunRicce",
+  "license": "MIT"
+}

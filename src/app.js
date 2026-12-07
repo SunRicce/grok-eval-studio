@@ -140,6 +140,8 @@ async function runCompare({ simulated = false } = {}) {
   $("outB").textContent = "";
   $("labelA").textContent = modelA;
   $("labelB").textContent = modelB;
+  $("compareDelta").classList.add("hidden");
+  $("compareDelta").textContent = "";
   updateSlotMetrics("a", null);
   updateSlotMetrics("b", null);
   toggleRunButtons(true);
@@ -198,6 +200,28 @@ async function runCompare({ simulated = false } = {}) {
     if (resB.status === "rejected") {
       $("outB").textContent = String(resB.reason?.message || resB.reason);
       errs++;
+    }
+
+    if (resA.status === "fulfilled" && resB.status === "fulfilled") {
+      const mA = resA.value.metrics;
+      const mB = resB.value.metrics;
+      const ttftA = mA.ttftMs ?? 0;
+      const ttftB = mB.ttftMs ?? 0;
+      const fasterTtft = ttftA <= ttftB ? modelA : modelB;
+      const ttftDiff = Math.abs(ttftA - ttftB);
+      const ttftRatio =
+        Math.min(ttftA, ttftB) > 0
+          ? `${(Math.max(ttftA, ttftB) / Math.min(ttftA, ttftB)).toFixed(2)}x`
+          : "—";
+
+      const fasterTotal = mA.totalMs <= mB.totalMs ? modelA : modelB;
+      const totalDiff = Math.abs(mA.totalMs - mB.totalMs);
+      const fasterTps = mA.tokensPerSec >= mB.tokensPerSec ? modelA : modelB;
+      const tpsDiff = Math.abs(mA.tokensPerSec - mB.tokensPerSec).toFixed(1);
+
+      $("compareDelta").textContent =
+        `Delta · TTFT: ${fasterTtft} faster by ${ttftDiff} ms (${ttftRatio}) | Total: ${fasterTotal} faster by ${totalDiff} ms | Throughput: ${fasterTps} +${tpsDiff} tok/s`;
+      $("compareDelta").classList.remove("hidden");
     }
 
     if (resA.status === "fulfilled") {
@@ -517,6 +541,25 @@ function init() {
     const md = formatMarkdownReport(state.lastEvalRun);
     downloadFile("grok-eval-report.md", md, "text/markdown;charset=utf-8");
     setBanner("Exported grok-eval-report.md", "ok");
+  });
+
+  $("copyMdBtn").addEventListener("click", async () => {
+    if (!state.lastEvalRun) {
+      setBanner("Run an eval suite first to copy a Markdown report.", "warn");
+      return;
+    }
+    const md = formatMarkdownReport(state.lastEvalRun);
+    await navigator.clipboard.writeText(md);
+    setBanner("Copied Markdown eval report to clipboard.", "ok");
+  });
+
+  $("clearHistoryBtn").addEventListener("click", () => {
+    state.history = [];
+    try {
+      localStorage.removeItem(STORAGE_KEY_HISTORY);
+    } catch {}
+    renderHistory();
+    setBanner("Cleared local telemetry history.");
   });
 
   $("exportJsonBtn").addEventListener("click", () => {

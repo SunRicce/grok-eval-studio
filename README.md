@@ -15,13 +15,15 @@ When iterating on prompts, structured JSON schemas, and model upgrades (e.g., `g
 ## Features
 
 - **Parallel A/B Streaming Comparison**: Run two Grok models side-by-side against identical system/user prompts with live TTFT, end-to-end latency, token count, throughput (`tok/s`), and A/B speedup delta summary.
-- **Deterministic Assertion Engine**: Define JSON evaluation suites with composable rules:
-  - `valid_json` (handles raw JSON or fenced ` ```json ` blocks)
+- **Deterministic Assertion Engine**: Define JSON evaluation suites (validated before saving) with composable rules:
+  - `valid_json` (raw JSON, fenced ` ```json ` blocks, or prose-wrapped JSON)
   - `json_keys` (verifies required object fields)
+  - `json_types` (verifies field value types: `string`, `number`, `boolean`, `array`, `object`, `null`)
   - `contains` / `not_contains`
   - `regex`
   - `max_chars`
   - `max_latency_ms`
+- **Multi-Model Eval Matrix**: Run an entire eval suite across two Grok models side-by-side to compare pass rates, TTFT, and throughput.
 - **Exportable Benchmark Reports**: Download or one-click copy structured **Markdown** (PR-ready summary table + per-assertion checklist) or **JSON** reports.
 - **Live SDK Snippet Sync**: Generates ready-to-run `cURL`, Python (`openai` SDK), and TypeScript `fetch` streaming snippets from your active parameters.
 - **Offline Simulation Mode**: Inspect the streaming UI, assertion runner, and report exporter without entering an API key.
@@ -69,7 +71,7 @@ npm test
 
 ## Roadmap
 
-- [ ] Side-by-side eval matrix comparing pass rates across 2+ Grok models on the same suite
+- [x] Side-by-side eval matrix comparing pass rates across 2+ Grok models on the same suite
 - [ ] Multi-turn tool-calling trace inspector & JSON Schema draft-2020 validation
 - [ ] Cost estimation using live per-model token pricing tables
 

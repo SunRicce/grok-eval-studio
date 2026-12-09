@@ -57,6 +57,7 @@
         <div class="hint" style="margin-top:0; line-height:1.7;">
           <code>valid_json</code> · Strict JSON parse (fence-aware)<br />
           <code>json_keys</code> · Required object keys<br />
+          <code>json_types</code> · Expected field value types<br />
           <code>contains</code> / <code>not_contains</code> · Substring checks<br />
           <code>regex</code> · Pattern matching<br />
           <code>max_chars</code> · Output length ceiling<br />
@@ -144,14 +145,22 @@
               <select id="evalModel"></select>
               <input id="customEvalModel" class="hidden" type="text" placeholder="Custom model ID" style="margin-top:6px;" />
             </div>
-            <div style="display:flex; align-items:flex-end; gap:8px; flex-wrap:wrap;">
-              <button id="runEvalBtn" class="primary" title="Ctrl/Cmd + Enter">Run Live Eval</button>
-              <button id="simEvalBtn" class="secondary" title="Ctrl/Cmd + Shift + Enter">Run Simulated Eval</button>
-              <button id="exportMdBtn" class="secondary">Export Markdown</button>
-              <button id="copyMdBtn" class="secondary">Copy Markdown</button>
-              <button id="exportJsonBtn" class="secondary">Export JSON</button>
+            <div>
+              <label for="evalCompareModel">Compare With (optional)</label>
+              <select id="evalCompareModel"></select>
+              <input id="customEvalCompareModel" class="hidden" type="text" placeholder="Custom Model B ID" style="margin-top:6px;" />
             </div>
           </div>
+
+          <div class="actions">
+            <button id="runEvalBtn" class="primary" title="Ctrl/Cmd + Enter">Run Live Eval</button>
+            <button id="simEvalBtn" class="secondary" title="Ctrl/Cmd + Shift + Enter">Run Simulated Eval</button>
+            <button id="exportMdBtn" class="secondary">Export Markdown</button>
+            <button id="copyMdBtn" class="secondary">Copy Markdown</button>
+            <button id="exportJsonBtn" class="secondary">Export JSON</button>
+          </div>
+
+          <div id="evalMatrix" class="delta-bar hidden"></div>
 
           <div class="metrics-row" style="margin-top:14px;">
             <div class="metric-box"><div class="k">Pass Rate</div><div class="v" id="evalPassRate">—</div></div>

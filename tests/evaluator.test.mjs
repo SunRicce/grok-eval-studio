@@ -6,7 +6,9 @@ import {
   evaluateRule,
   evaluateCase,
   summarizeSuite,
-  formatMarkdownReport
+  formatMarkdownReport,
+  formatComparisonMarkdown,
+  validateSuite
 } from "../src/evaluator.js";
 import { estimateTokens } from "../src/grok-client.js";
 import { generateCodeSnippet } from "../src/snippets.js";
@@ -136,4 +138,97 @@ test("generateCodeSnippet outputs curl, python, and ts targeting xAI API", () =>
     assert.ok(out.includes("grok-4"), `${kind} snippet missing model`);
     assert.ok(out.includes("https://api.x.ai/v1"), `${kind} snippet missing baseUrl`);
   }
+});
+
+test("evaluateRule supports json_types validation", () => {
+  const payload = JSON.stringify({
+    summary: "ok",
+    count: 3,
+    breaking: false,
+    items: ["a"],
+    meta: { v: 1 },
+    note: null
+  });
+
+  assert.equal(
+    evaluateRule(
+      {
+        type: "json_types",
+        value: {
+          summary: "string",
+          count: "number",
+          breaking: "boolean",
+          items: "array",
+          meta: "object",
+          note: "null"
+        }
+      },
+      payload
+    ).pass,
+    true
+  );
+
+  const bad = evaluateRule(
+    { type: "json_types", value: { items: "array", missing: "string" } },
+    '{"items":"not-an-array"}'
+  );
+  assert.equal(bad.pass, false);
+  assert.match(bad.detail, /items: expected array, got string/);
+  assert.match(bad.detail, /missing: expected string, got missing/);
+});
+
+test("validateSuite catches unknown assertion types, bad regex, and empty suites", () => {
+  assert.equal(
+    validateSuite({
+      name: "Valid",
+      cases: [
+        {
+          name: "Case 1",
+          user: "Hello",
+          assertions: [{ type: "json_types", value: { ok: "boolean" } }, { type: "regex", value: "^ok$" }]
+        }
+      ]
+    }).valid,
+    true
+  );
+
+  const badRule = validateSuite({
+    cases: [{ name: "C", user: "U", assertions: [{ type: "valid_jso" }] }]
+  });
+  assert.equal(badRule.valid, false);
+  assert.match(badRule.errors[0], /unknown type/);
+
+  const badRegex = validateSuite({
+    cases: [{ name: "C", user: "U", assertions: [{ type: "regex", value: "[unclosed" }] }]
+  });
+  assert.equal(badRegex.valid, false);
+  assert.match(badRegex.errors[0], /invalid regex/);
+
+  assert.equal(validateSuite({ cases: [] }).valid, false);
+});
+
+test("formatComparisonMarkdown renders multi-model matrix summary", () => {
+  const cA = evaluateCase({ id: "c1", name: "JSON Triage", assertions: [{ type: "valid_json" }] }, "{}", {
+    ttftMs: 140,
+    totalMs: 420,
+    tokensPerSec: 120
+  });
+  const cB = evaluateCase({ id: "c1", name: "JSON Triage", assertions: [{ type: "valid_json" }] }, "{}", {
+    ttftMs: 80,
+    totalMs: 240,
+    tokensPerSec: 210
+  });
+
+  const md = formatComparisonMarkdown({
+    suiteName: "Core Suite",
+    runs: [
+      { model: "grok-4", simulated: true, summary: summarizeSuite([cA]), results: [cA] },
+      { model: "grok-3-mini", simulated: true, summary: summarizeSuite([cB]), results: [cB] }
+    ]
+  });
+
+  assert.match(md, /# Grok Model Matrix — Core Suite/);
+  assert.match(md, /\| `grok-4` \(sim\) \| 1\/1 \(100%\) \|/);
+  assert.match(md, /\| `grok-3-mini` \(sim\) \| 1\/1 \(100%\) \|/);
+  assert.match(md, /\| JSON Triage \| PASS \(420 ms\) \| PASS \(240 ms\) \|/);
 });

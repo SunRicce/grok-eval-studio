@@ -54,6 +54,15 @@ export const DEFAULT_EVAL_SUITE = {
           type: "json_keys",
           value: ["summary", "risk_level", "breaking_changes", "rollback_plan"]
         },
+        {
+          type: "json_types",
+          value: {
+            summary: "string",
+            risk_level: "string",
+            breaking_changes: "array",
+            rollback_plan: "string"
+          }
+        },
         { type: "not_contains", value: "Here is the JSON" },
         { type: "max_latency_ms", value: 15000 }
       ],

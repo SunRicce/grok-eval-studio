@@ -77,6 +77,69 @@ export function extractJson(text) {
   }
 }
 
+export const KNOWN_RULE_TYPES = [
+  "valid_json",
+  "json_keys",
+  "json_types",
+  "contains",
+  "not_contains",
+  "regex",
+  "max_chars",
+  "max_latency_ms"
+];
+
+function getJsonType(val) {
+  if (val === null) return "null";
+  if (Array.isArray(val)) return "array";
+  return typeof val;
+}
+
+/**
+ * Validates an evaluation suite definition before saving or executing.
+ */
+export function validateSuite(suite) {
+  const errors = [];
+  if (!suite || typeof suite !== "object" || Array.isArray(suite)) {
+    return { valid: false, errors: ["Suite must be a JSON object."] };
+  }
+  if (!Array.isArray(suite.cases) || suite.cases.length === 0) {
+    return { valid: false, errors: ["Suite must contain a non-empty `cases` array."] };
+  }
+
+  suite.cases.forEach((tc, idx) => {
+    const label = tc?.name || tc?.id || `case[${idx}]`;
+    if (!tc || typeof tc !== "object") {
+      errors.push(`${label}: case must be an object.`);
+      return;
+    }
+    if (!tc.name || typeof tc.name !== "string") {
+      errors.push(`${label}: missing string \`name\`.`);
+    }
+    if (!tc.user || typeof tc.user !== "string") {
+      errors.push(`${label}: missing string \`user\` prompt.`);
+    }
+    if (tc.assertions !== undefined && !Array.isArray(tc.assertions)) {
+      errors.push(`${label}: \`assertions\` must be an array.`);
+      return;
+    }
+    (tc.assertions || []).forEach((rule, rIdx) => {
+      if (!rule || !KNOWN_RULE_TYPES.includes(rule.type)) {
+        errors.push(`${label} assertion[${rIdx}]: unknown type "${rule?.type}".`);
+        return;
+      }
+      if (rule.type === "regex") {
+        try {
+          new RegExp(rule.value, "i");
+        } catch (err) {
+          errors.push(`${label} assertion[${rIdx}]: invalid regex (${err.message}).`);
+        }
+      }
+    });
+  });
+
+  return { valid: errors.length === 0, errors };
+}
+
 /**
  * Evaluates a single assertion rule against a model response and metrics.
  *
@@ -107,6 +170,27 @@ export function evaluateRule(rule, output, metrics = {}) {
         return missing.length === 0
           ? { pass: true, rule, detail: `All keys present: ${required.join(", ")}` }
           : { pass: false, rule, detail: `Missing keys: ${missing.join(", ")}` };
+      } catch (err) {
+        return { pass: false, rule, detail: `JSON parse failed: ${err.message}` };
+      }
+    }
+
+    case "json_types": {
+      const schema = rule.value && typeof rule.value === "object" ? rule.value : {};
+      try {
+        const parsed = extractJson(text);
+        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+          return { pass: false, rule, detail: "Parsed JSON is not an object" };
+        }
+        const mismatches = Object.entries(schema)
+          .map(([key, expected]) => {
+            const actual = key in parsed ? getJsonType(parsed[key]) : "missing";
+            return actual === expected ? null : `${key}: expected ${expected}, got ${actual}`;
+          })
+          .filter(Boolean);
+        return mismatches.length === 0
+          ? { pass: true, rule, detail: `All types matched (${Object.keys(schema).length} keys)` }
+          : { pass: false, rule, detail: mismatches.join("; ") };
       } catch (err) {
         return { pass: false, rule, detail: `JSON parse failed: ${err.message}` };
       }
@@ -255,5 +339,42 @@ export function formatMarkdownReport({ suiteName, model, simulated, summary, res
       lines.push(`- [${a.pass ? "x" : " "}] \`${a.rule.type}\` — ${a.detail}`);
     }
   }
+  return lines.join("\n");
+}
+
+/**
+ * Renders a multi-model comparison Markdown matrix across two or more eval runs.
+ */
+export function formatComparisonMarkdown({ suiteName, runs }) {
+  const lines = [
+    `# Grok Model Matrix — ${suiteName}`,
+    "",
+    "| Model | Pass Rate | Avg TTFT | Avg Latency | P95 Latency | Avg Throughput |",
+    "| --- | ---: | ---: | ---: | ---: | ---: |"
+  ];
+
+  for (const run of runs) {
+    const s = run.summary;
+    const tag = run.simulated ? " (sim)" : "";
+    lines.push(
+      `| \`${run.model}\`${tag} | ${s.passed}/${s.total} (${s.passRate}%) | ${s.avgTtftMs} ms | ${s.avgLatencyMs} ms | ${s.p95LatencyMs} ms | ${s.avgTokensPerSec} tok/s |`
+    );
+  }
+
+  const baseCases = runs[0]?.results || [];
+  if (baseCases.length) {
+    const header = ["Case", ...runs.map((r) => `\`${r.model}\``)];
+    lines.push("", "| " + header.join(" | ") + " |");
+    lines.push("| " + header.map((_, i) => (i === 0 ? "---" : "---:")).join(" | ") + " |");
+    baseCases.forEach((c, idx) => {
+      const cells = runs.map((r) => {
+        const res = r.results[idx];
+        if (!res) return "—";
+        return `${res.passed ? "PASS" : "FAIL"} (${res.metrics?.totalMs ?? "—"} ms)`;
+      });
+      lines.push(`| ${c.name} | ${cells.join(" | ")} |`);
+    });
+  }
+
   return lines.join("\n");
 }

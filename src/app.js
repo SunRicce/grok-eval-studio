@@ -7,7 +7,9 @@ import {
 import {
   evaluateCase,
   summarizeSuite,
-  formatMarkdownReport
+  formatMarkdownReport,
+  formatComparisonMarkdown,
+  validateSuite
 } from "./evaluator.js";
 import { COMPARE_PRESETS, DEFAULT_EVAL_SUITE } from "./presets.js";
 import { generateCodeSnippet } from "./snippets.js";
@@ -23,6 +25,7 @@ const state = {
   controller: null,
   suite: loadSuite(),
   lastEvalRun: null,
+  lastEvalCompare: null,
   history: loadHistory()
 };
 
@@ -57,8 +60,15 @@ function pushHistory(entry) {
   renderHistory();
 }
 
-function populateModelSelect(selectEl, defaultId) {
+function populateModelSelect(selectEl, defaultId, { includeNone = false } = {}) {
   selectEl.innerHTML = "";
+  if (includeNone) {
+    const noneOpt = document.createElement("option");
+    noneOpt.value = "none";
+    noneOpt.textContent = "None (single model)";
+    if (defaultId === "none") noneOpt.selected = true;
+    selectEl.appendChild(noneOpt);
+  }
   for (const m of GROK_MODELS) {
     const opt = document.createElement("option");
     opt.value = m.id;
@@ -249,6 +259,51 @@ async function runCompare({ simulated = false } = {}) {
   }
 }
 
+async function runSingleSuite(targetModel, simulated, cfg, signal, { delayScale = 1, onProgress } = {}) {
+  const results = [];
+  for (let i = 0; i < state.suite.cases.length; i++) {
+    const tc = state.suite.cases[i];
+    onProgress?.(i, tc, results);
+
+    let res;
+    if (simulated) {
+      res = await simulateStream({
+        model: targetModel,
+        sampleText: tc.simulatedOutput || '{"status": "ok"}',
+        ttftDelayMs: Math.round((90 + i * 25) * delayScale),
+        chunkDelayMs: Math.max(4, Math.round(10 * delayScale)),
+        signal
+      });
+    } else {
+      res = await streamChatCompletion({
+        apiKey: cfg.apiKey,
+        baseUrl: cfg.baseUrl,
+        model: targetModel,
+        messages: [
+          { role: "system", content: tc.system },
+          { role: "user", content: tc.user }
+        ],
+        temperature: cfg.temperature,
+        maxTokens: cfg.maxTokens,
+        signal
+      });
+    }
+
+    const evaluated = evaluateCase(tc, res.text, res.metrics);
+    evaluated.model = targetModel;
+    results.push(evaluated);
+    onProgress?.(i, tc, results, true);
+  }
+
+  return {
+    suiteName: state.suite.name,
+    model: targetModel,
+    simulated,
+    summary: summarizeSuite(results),
+    results
+  };
+}
+
 async function runEvalSuite({ simulated = false } = {}) {
   const cfg = getConfig();
   if (!simulated && !cfg.apiKey) {
@@ -260,74 +315,94 @@ async function runEvalSuite({ simulated = false } = {}) {
   }
 
   const model = resolveModel("evalModel", "customEvalModel");
+  const compareVal = $("evalCompareModel").value;
+  const compareModel =
+    compareVal !== "none" ? resolveModel("evalCompareModel", "customEvalCompareModel") : null;
+
   state.controller?.abort();
   state.controller = new AbortController();
   const signal = state.controller.signal;
 
   toggleRunButtons(true);
-  const results = [];
+  $("evalMatrix").classList.add("hidden");
+  $("evalMatrix").textContent = "";
+  state.lastEvalCompare = null;
   renderEvalTable([]);
-  setBanner(
-    `Running ${state.suite.cases.length} eval cases on ${model}${simulated ? " (simulated)" : ""}...`
-  );
 
   try {
-    for (let i = 0; i < state.suite.cases.length; i++) {
-      const tc = state.suite.cases[i];
-      setBanner(
-        `Evaluating [${i + 1}/${state.suite.cases.length}] ${tc.name} on ${model}...`
-      );
-
-      let res;
-      if (simulated) {
-        res = await simulateStream({
-          model,
-          sampleText: tc.simulatedOutput || '{"status": "ok"}',
-          ttftDelayMs: 90 + i * 25,
-          chunkDelayMs: 10,
-          signal
-        });
-      } else {
-        res = await streamChatCompletion({
-          apiKey: cfg.apiKey,
-          baseUrl: cfg.baseUrl,
-          model,
-          messages: [
-            { role: "system", content: tc.system },
-            { role: "user", content: tc.user }
-          ],
-          temperature: cfg.temperature,
-          maxTokens: cfg.maxTokens,
-          signal
-        });
+    const displayedRows = [];
+    const runA = await runSingleSuite(model, simulated, cfg, signal, {
+      delayScale: 1,
+      onProgress: (i, tc, results, completed) => {
+        if (!completed) {
+          setBanner(
+            `Evaluating [${i + 1}/${state.suite.cases.length}] ${tc.name} on ${model}...`
+          );
+        } else {
+          displayedRows.push({
+            ...results[results.length - 1],
+            displayName: compareModel ? `[${model}] ${tc.name}` : tc.name
+          });
+          renderEvalTable(displayedRows);
+        }
       }
+    });
 
-      const evaluated = evaluateCase(tc, res.text, res.metrics);
-      results.push(evaluated);
-      renderEvalTable(results);
-    }
-
-    const summary = summarizeSuite(results);
-    state.lastEvalRun = {
-      suiteName: state.suite.name,
-      model,
-      simulated,
-      summary,
-      results
-    };
-    renderEvalSummary(summary);
+    state.lastEvalRun = runA;
+    renderEvalSummary(runA.summary);
     pushHistory({
       ts: new Date().toLocaleTimeString(),
       mode: simulated ? "Sim Eval" : "Live Eval",
-      model: `${model} (${summary.passed}/${summary.total})`,
-      ttftMs: summary.avgTtftMs,
-      totalMs: summary.avgLatencyMs,
-      tps: summary.avgTokensPerSec
+      model: `${model} (${runA.summary.passed}/${runA.summary.total})`,
+      ttftMs: runA.summary.avgTtftMs,
+      totalMs: runA.summary.avgLatencyMs,
+      tps: runA.summary.avgTokensPerSec
     });
-    setBanner(
-      `Eval complete: ${summary.passed}/${summary.total} passed (${summary.passRate}%). Export Markdown/JSON report below.`,
-      summary.passed === summary.total ? "ok" : "warn"
-    );
+
+    if (compareModel) {
+      const runB = await runSingleSuite(compareModel, simulated, cfg, signal, {
+        delayScale: 0.6,
+        onProgress: (i, tc, results, completed) => {
+          if (!completed) {
+            setBanner(
+              `Evaluating Model B [${i + 1}/${state.suite.cases.length}] ${tc.name} on ${compareModel}...`
+            );
+          } else {
+            displayedRows.push({
+              ...results[results.length - 1],
+              displayName: `[${compareModel}] ${tc.name}`
+            });
+            renderEvalTable(displayedRows);
+          }
+        }
+      });
+
+      state.lastEvalCompare = { suiteName: state.suite.name, runs: [runA, runB] };
+      pushHistory({
+        ts: new Date().toLocaleTimeString(),
+        mode: simulated ? "Sim Eval" : "Live Eval",
+        model: `${compareModel} (${runB.summary.passed}/${runB.summary.total})`,
+        ttftMs: runB.summary.avgTtftMs,
+        totalMs: runB.summary.avgLatencyMs,
+        tps: runB.summary.avgTokensPerSec
+      });
+
+      const sA = runA.summary;
+      const sB = runB.summary;
+      $("evalMatrix").textContent =
+        `Matrix · ${model}: ${sA.passed}/${sA.total} (${sA.passRate}%), ${sA.avgTtftMs} ms TTFT, ${sA.avgTokensPerSec} tok/s  vs  ${compareModel}: ${sB.passed}/${sB.total} (${sB.passRate}%), ${sB.avgTtftMs} ms TTFT, ${sB.avgTokensPerSec} tok/s`;
+      $("evalMatrix").classList.remove("hidden");
+
+      setBanner(
+        `Matrix eval complete: ${model} ${sA.passed}/${sA.total} vs ${compareModel} ${sB.passed}/${sB.total}. Export Markdown/JSON below.`,
+        sA.passed === sA.total && sB.passed === sB.total ? "ok" : "warn"
+      );
+    } else {
+      setBanner(
+        `Eval complete: ${runA.summary.passed}/${runA.summary.total} passed (${runA.summary.passRate}%). Export Markdown/JSON report below.`,
+        runA.summary.passed === runA.summary.total ? "ok" : "warn"
+      );
+    }
   } catch (err) {
     if (err.name === "AbortError") {
       setBanner("Eval suite cancelled by user.", "warn");
@@ -355,7 +430,7 @@ function renderEvalTable(results) {
     return;
   }
 
-  for (const r of results) {
+  results.forEach((r, idx) => {
     const tr = document.createElement("tr");
     const assertionBadges = r.results
       .map(
@@ -364,23 +439,25 @@ function renderEvalTable(results) {
       )
       .join(" ");
 
+    const label = r.displayName || r.name;
     tr.innerHTML = `
-      <td><strong>${escapeHtml(r.name)}</strong></td>
+      <td><strong>${escapeHtml(label)}</strong></td>
       <td><span class="pill ${r.passed ? "pass" : "fail"}">${r.passed ? "PASS" : "FAIL"}</span></td>
       <td>${assertionBadges}</td>
       <td class="num">${r.metrics?.ttftMs ?? "—"} ms</td>
       <td class="num">${r.metrics?.totalMs ?? "—"} ms</td>
-      <td><button class="btn-xs" data-inspect="${escapeHtml(r.id)}">Inspect</button></td>
+      <td><button class="btn-xs" data-inspect-idx="${idx}">Inspect</button></td>
     `;
     tbody.appendChild(tr);
-  }
+  });
 
-  tbody.querySelectorAll("[data-inspect]").forEach((btn) => {
+  tbody.querySelectorAll("[data-inspect-idx]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const found = results.find((x) => x.id === btn.dataset.inspect);
+      const found = results[Number(btn.dataset.inspectIdx)];
       if (!found) return;
+      const label = found.displayName || found.name;
       const lines = [
-        `=== ${found.name} (${found.passed ? "PASS" : "FAIL"}) ===`,
+        `=== ${label} (${found.passed ? "PASS" : "FAIL"}) ===`,
         ...found.results.map((a) => `[${a.pass ? "PASS" : "FAIL"}] ${a.rule.type}: ${a.detail}`),
         "",
         "--- Model Output ---",
@@ -457,6 +534,7 @@ function init() {
   populateModelSelect($("modelA"), "grok-4");
   populateModelSelect($("modelB"), "grok-3-mini");
   populateModelSelect($("evalModel"), "grok-4");
+  populateModelSelect($("evalCompareModel"), "none", { includeNone: true });
 
   const bindCustomToggle = (selId, inputId) => {
     $(selId).addEventListener("change", () => {
@@ -467,6 +545,7 @@ function init() {
   bindCustomToggle("modelA", "customModelA");
   bindCustomToggle("modelB", "customModelB");
   bindCustomToggle("evalModel", "customEvalModel");
+  bindCustomToggle("evalCompareModel", "customEvalCompareModel");
 
   const presetWrap = $("comparePresets");
   for (const p of COMPARE_PRESETS) {
@@ -513,8 +592,9 @@ function init() {
   $("applySuiteBtn").addEventListener("click", () => {
     try {
       const parsed = JSON.parse($("suiteJsonEditor").value);
-      if (!Array.isArray(parsed.cases)) {
-        throw new Error("Suite JSON must contain a `cases` array.");
+      const validation = validateSuite(parsed);
+      if (!validation.valid) {
+        throw new Error(validation.errors[0]);
       }
       state.suite = parsed;
       saveSuite();
@@ -533,13 +613,17 @@ function init() {
     setBanner("Restored default Grok Developer Core Benchmark suite.");
   });
 
+  const formatActiveMarkdown = () =>
+    state.lastEvalCompare
+      ? formatComparisonMarkdown(state.lastEvalCompare)
+      : formatMarkdownReport(state.lastEvalRun);
+
   $("exportMdBtn").addEventListener("click", () => {
     if (!state.lastEvalRun) {
       setBanner("Run an eval suite first to export a Markdown report.", "warn");
       return;
     }
-    const md = formatMarkdownReport(state.lastEvalRun);
-    downloadFile("grok-eval-report.md", md, "text/markdown;charset=utf-8");
+    downloadFile("grok-eval-report.md", formatActiveMarkdown(), "text/markdown;charset=utf-8");
     setBanner("Exported grok-eval-report.md", "ok");
   });
 
@@ -548,8 +632,7 @@ function init() {
       setBanner("Run an eval suite first to copy a Markdown report.", "warn");
       return;
     }
-    const md = formatMarkdownReport(state.lastEvalRun);
-    await navigator.clipboard.writeText(md);
+    await navigator.clipboard.writeText(formatActiveMarkdown());
     setBanner("Copied Markdown eval report to clipboard.", "ok");
   });
 
@@ -569,7 +652,7 @@ function init() {
     }
     downloadFile(
       "grok-eval-report.json",
-      JSON.stringify(state.lastEvalRun, null, 2),
+      JSON.stringify(state.lastEvalCompare ?? state.lastEvalRun, null, 2),
       "application/json"
     );
     setBanner("Exported grok-eval-report.json", "ok");
